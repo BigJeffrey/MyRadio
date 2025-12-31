@@ -1,5 +1,7 @@
 package com.bigjefrey.myradio
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.media.MediaBrowserServiceCompat
 import android.support.v4.media.MediaBrowserCompat
@@ -12,6 +14,8 @@ import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.audio.AudioAttributes
 import com.google.android.exoplayer2.C
+import android.os.Handler
+import android.os.Looper
 
 class RadioService : MediaBrowserServiceCompat() {
 
@@ -20,14 +24,25 @@ class RadioService : MediaBrowserServiceCompat() {
         const val MEDIA_ID_RADIO = "radio_live"
 
         const val STREAM_URL =
-            "https://28503.live.streamtheworld.com/ANTYRADIOAAC.aac"
+            "https://hub.radiostream.pl/stream.pls?radio=8602&type=none&dist=zet&app=none&coding=aac&redirect=true"
     }
 
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var player: ExoPlayer
+    private var stationLogo: Bitmap? = null
+
+    // Add these for periodic fetching
+    private val metadataHandler = Handler(Looper.getMainLooper())
+    private lateinit var metadataRunnable: Runnable
+    private var lastArtist: String? = null
+    private var lastTitle: String? = null
+    private var currentCover: Bitmap? = null
+
 
     override fun onCreate() {
         super.onCreate()
+
+        stationLogo = BitmapFactory.decodeResource(resources, R.drawable.antyradio)
 
         // 🎛 MediaSession
         mediaSession = MediaSessionCompat(this, "RadioService").apply {
@@ -55,9 +70,47 @@ class RadioService : MediaBrowserServiceCompat() {
         }
 
         updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+
+        // Initialize the runnable that will fetch metadata
+        metadataRunnable = Runnable {
+            MetadataFetcher.fetch { result ->
+                result.onSuccess { metadata ->
+
+                    val songChanged =
+                        metadata.artist != lastArtist ||
+                                metadata.title != lastTitle
+
+                    if (songChanged) {
+                        lastArtist = metadata.artist
+                        lastTitle = metadata.title
+
+                        updateMetadata(
+                            metadata.artist,
+                            metadata.title,
+                            currentCover ?: stationLogo
+                        )
+
+                        metadata.coverUrl?.let { url ->
+                            downloadCover(url)
+                        }
+                    }
+                }
+            }
+            // Schedule the next fetch after 10 seconds
+            metadataHandler.postDelayed(metadataRunnable, 10000L)
+        }
     }
 
-    // ===============================
+    private fun downloadCover(url: String) {
+        MetadataFetcher.downloadImage(url) { result ->
+            result.onSuccess { bitmap ->
+                currentCover = bitmap
+                updateMetadata(lastArtist, lastTitle, bitmap)
+            }
+        }
+    }
+
+    // ==============================
     // ANDROID AUTO – ROOT
     // ===============================
     override fun onGetRoot(
@@ -99,20 +152,28 @@ class RadioService : MediaBrowserServiceCompat() {
 
         override fun onPlay() {
             mediaSession.isActive = true
+            updateMetadata(null, null, stationLogo)
 
             player.setMediaItem(MediaItem.fromUri(STREAM_URL))
             player.prepare()
             player.play()
+
+            metadataHandler.removeCallbacks(metadataRunnable) // Remove old ones first
+            metadataHandler.post(metadataRunnable)
         }
 
         override fun onPause() {
             player.pause()
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+
+            metadataHandler.removeCallbacks(metadataRunnable)
         }
 
         override fun onStop() {
             player.stop()
             updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
+
+            metadataHandler.removeCallbacks(metadataRunnable)
         }
 
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
@@ -135,7 +196,6 @@ class RadioService : MediaBrowserServiceCompat() {
 
                 Player.STATE_READY -> {
                     if (player.playWhenReady) {
-                        updateMetadata()
                         updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
                     }
                 }
@@ -172,24 +232,26 @@ class RadioService : MediaBrowserServiceCompat() {
     // ===============================
     // METADATA (OBOWIĄZKOWE)
     // ===============================
-    private fun updateMetadata() {
-        val metadata = MediaMetadataCompat.Builder()
+    private fun updateMetadata(artist: String?, title: String?, cover: Bitmap?) {
+        val metadataBuilder = MediaMetadataCompat.Builder()
             .putString(
                 MediaMetadataCompat.METADATA_KEY_TITLE,
-                "Antyradio"
+                title ?: "Antyradio" // Use a default value if title is null
             )
             .putString(
                 MediaMetadataCompat.METADATA_KEY_ARTIST,
-                "Radio na żywo"
+                artist ?: "Radio na żywo" // Use a default value if artist is null
             )
             .putLong(
                 MediaMetadataCompat.METADATA_KEY_DURATION,
-                -1L
+                -1L // -1L indicates a live stream with unknown duration
+            )
+            .putBitmap(
+                MediaMetadataCompat.METADATA_KEY_ALBUM_ART,
+                cover ?: stationLogo
             )
 
-            .build()
-
-        mediaSession.setMetadata(metadata)
+        mediaSession.setMetadata(metadataBuilder.build())
     }
 
     override fun onDestroy() {

@@ -42,6 +42,8 @@ android {
 }
 
 dependencies {
+    // To fetch metadata
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // ExoPlayer main libraries
     implementation("com.google.android.exoplayer:exoplayer-core:2.19.1")
     implementation("com.google.android.exoplayer:exoplayer-ui:2.19.1")
