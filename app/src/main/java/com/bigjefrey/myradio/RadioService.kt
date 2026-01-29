@@ -15,6 +15,7 @@ import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.google.android.exoplayer2.audio.AudioAttributes
 import com.google.android.exoplayer2.C
+import com.google.android.exoplayer2.DefaultLoadControl
 import android.os.Handler
 import android.os.Looper
 
@@ -57,8 +58,27 @@ class RadioService : MediaBrowserServiceCompat() {
 
         sessionToken = mediaSession.sessionToken
 
-        // ▶️ ExoPlayer
-        player = ExoPlayer.Builder(this).build().apply {
+        // ▶️ ExoPlayer (live-friendly buffering)
+        // DefaultLoadControl buffers quite a lot; for live radio we want a small buffer
+        // to stay close to real time.
+        val loadControl = DefaultLoadControl.Builder()
+            // minBufferMs, maxBufferMs, bufferForPlaybackMs, bufferForPlaybackAfterRebufferMs
+            .setBufferDurationsMs(
+                2_000,
+                8_000,
+                500,
+                1_000
+            )
+            // Don't keep extra back buffer for a live stream.
+            .setBackBuffer(0, false)
+            // Prefer staying close to target time rather than filling a huge buffer.
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
+        player = ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -159,7 +179,17 @@ class RadioService : MediaBrowserServiceCompat() {
             // This avoids "resuming behind" after a pause.
             player.stop()
             player.clearMediaItems()
-            player.setMediaItem(MediaItem.fromUri(STREAM_URL))
+            val mediaItem = MediaItem.Builder()
+                .setUri(STREAM_URL)
+                // If the stream is HLS live, this nudges playback toward the live edge.
+                // For non-live/non-HLS streams it will be ignored safely.
+                .setLiveConfiguration(
+                    MediaItem.LiveConfiguration.Builder()
+                        .setTargetOffsetMs(1_500)
+                        .build()
+                )
+                .build()
+            player.setMediaItem(mediaItem)
             player.prepare()
             player.play()
 
