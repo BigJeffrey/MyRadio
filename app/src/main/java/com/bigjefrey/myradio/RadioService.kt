@@ -3,6 +3,7 @@ package com.bigjefrey.myradio
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.content.Intent
 import androidx.media.MediaBrowserServiceCompat
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaDescriptionCompat
@@ -154,6 +155,10 @@ class RadioService : MediaBrowserServiceCompat() {
             mediaSession.isActive = true
             updateMetadata(null, null, stationLogo)
 
+            // For a live stream, always (re)prepare from the live edge.
+            // This avoids "resuming behind" after a pause.
+            player.stop()
+            player.clearMediaItems()
             player.setMediaItem(MediaItem.fromUri(STREAM_URL))
             player.prepare()
             player.play()
@@ -163,7 +168,10 @@ class RadioService : MediaBrowserServiceCompat() {
         }
 
         override fun onPause() {
-            player.pause()
+            // Treat pause like "stop live stream" so we don't keep buffering
+            // and don't resume from an old buffered position.
+            player.stop()
+            player.clearMediaItems()
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
 
             metadataHandler.removeCallbacks(metadataRunnable)
@@ -171,6 +179,7 @@ class RadioService : MediaBrowserServiceCompat() {
 
         override fun onStop() {
             player.stop()
+            player.clearMediaItems()
             updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
 
             metadataHandler.removeCallbacks(metadataRunnable)
@@ -254,7 +263,18 @@ class RadioService : MediaBrowserServiceCompat() {
         mediaSession.setMetadata(metadataBuilder.build())
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        // When Android Auto (or any MediaBrowser client) disconnects, make sure
+        // we stop loading/buffering in the background.
+        player.stop()
+        player.clearMediaItems()
+        metadataHandler.removeCallbacks(metadataRunnable)
+        updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        metadataHandler.removeCallbacks(metadataRunnable)
         player.release()
         mediaSession.release()
         super.onDestroy()
