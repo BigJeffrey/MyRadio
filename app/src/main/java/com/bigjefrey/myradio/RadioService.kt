@@ -107,7 +107,7 @@ class RadioService : MediaBrowserServiceCompat() {
             addListener(playerListener)
         }
 
-        updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
 
         // Initialize the runnable that will fetch metadata
         metadataRunnable = Runnable {
@@ -146,6 +146,29 @@ class RadioService : MediaBrowserServiceCompat() {
                 updateMetadata(lastArtist, lastTitle, bitmap)
             }
         }
+    }
+
+    private fun prepareAndPlay() {
+        player.stop()
+        player.clearMediaItems()
+        val mediaItem = MediaItem.Builder()
+            .setUri(STREAM_URL)
+            .setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder()
+                    .setTargetOffsetMs(1_500)
+                    .build()
+            )
+            .build()
+        player.setMediaItem(mediaItem)
+        player.prepare()
+        player.play()
+    }
+
+    private fun stopStream() {
+        player.stop()
+        player.clearMediaItems()
+        updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
+        metadataHandler.removeCallbacks(metadataRunnable)
     }
 
     // ==============================
@@ -191,46 +214,15 @@ class RadioService : MediaBrowserServiceCompat() {
         override fun onPlay() {
             mediaSession.isActive = true
             updateMetadata(null, null, stationLogo)
-
-            // For a live stream, always (re)prepare from the live edge.
-            // This avoids "resuming behind" after a pause.
-            player.stop()
-            player.clearMediaItems()
-            val mediaItem = MediaItem.Builder()
-                .setUri(STREAM_URL)
-                // If the stream is HLS live, this nudges playback toward the live edge.
-                // For non-live/non-HLS streams it will be ignored safely.
-                .setLiveConfiguration(
-                    MediaItem.LiveConfiguration.Builder()
-                        .setTargetOffsetMs(1_500)
-                        .build()
-                )
-                .build()
-            player.setMediaItem(mediaItem)
-            player.prepare()
-            player.play()
-
-            metadataHandler.removeCallbacks(metadataRunnable) // Remove old ones first
+            prepareAndPlay()
+            metadataHandler.removeCallbacks(metadataRunnable)
             metadataHandler.post(metadataRunnable)
         }
 
-        override fun onPause() {
-            // Treat pause like "stop live stream" so we don't keep buffering
-            // and don't resume from an old buffered position.
-            player.stop()
-            player.clearMediaItems()
-            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        // For a live stream pause == stop. Re-press play to restart from live edge.
+        override fun onPause() = stopStream()
 
-            metadataHandler.removeCallbacks(metadataRunnable)
-        }
-
-        override fun onStop() {
-            player.stop()
-            player.clearMediaItems()
-            updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
-
-            metadataHandler.removeCallbacks(metadataRunnable)
-        }
+        override fun onStop() = stopStream()
 
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
             if (mediaId == MEDIA_ID_RADIO) {
@@ -266,6 +258,16 @@ class RadioService : MediaBrowserServiceCompat() {
             Log.e(TAG, "ExoPlayer error: ${error.errorCodeName}", error)
             updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
         }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady && (
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+            )) {
+                // Live stream cannot resume from a stale buffer; stop completely.
+                stopStream()
+            }
+        }
     }
 
     // ===============================
@@ -274,7 +276,6 @@ class RadioService : MediaBrowserServiceCompat() {
     private fun updatePlaybackState(state: Int) {
         val actions =
             PlaybackStateCompat.ACTION_PLAY or
-                    PlaybackStateCompat.ACTION_PAUSE or
                     PlaybackStateCompat.ACTION_STOP or
                     PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
 
@@ -316,12 +317,7 @@ class RadioService : MediaBrowserServiceCompat() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        // When Android Auto (or any MediaBrowser client) disconnects, make sure
-        // we stop loading/buffering in the background.
-        player.stop()
-        player.clearMediaItems()
-        metadataHandler.removeCallbacks(metadataRunnable)
-        updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        stopStream()
         return super.onUnbind(intent)
     }
 
