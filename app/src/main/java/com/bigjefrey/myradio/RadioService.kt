@@ -18,10 +18,17 @@ import com.google.android.exoplayer2.C
 import com.google.android.exoplayer2.DefaultLoadControl
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import com.google.android.exoplayer2.PlaybackException
+import com.google.android.exoplayer2.ext.okhttp.OkHttpDataSource
+import com.google.android.exoplayer2.source.DefaultMediaSourceFactory
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class RadioService : MediaBrowserServiceCompat() {
 
     companion object {
+        private const val TAG = "RadioService"
         const val ROOT_ID = "root"
         const val MEDIA_ID_RADIO = "radio_live"
 
@@ -75,7 +82,14 @@ class RadioService : MediaBrowserServiceCompat() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
+        val okHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+        val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+
         player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .build()
             .apply {
@@ -243,6 +257,11 @@ class RadioService : MediaBrowserServiceCompat() {
                     updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
                 }
             }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "ExoPlayer error: ${error.errorCodeName}", error)
+            updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
         }
     }
 
