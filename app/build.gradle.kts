@@ -44,11 +44,11 @@ android {
 dependencies {
     // To fetch metadata
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // ExoPlayer main libraries
-    implementation("com.google.android.exoplayer:exoplayer-core:2.19.1")
-    implementation("com.google.android.exoplayer:exoplayer-ui:2.19.1")
-    implementation("com.google.android.exoplayer:exoplayer-hls:2.19.1")
-    implementation("com.google.android.exoplayer:extension-okhttp:2.19.1")
+    // ExoPlayer (Media3)
+    implementation("androidx.media3:media3-exoplayer:1.10.0")
+    implementation("androidx.media3:media3-ui:1.10.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.10.0")
+    implementation("androidx.media3:media3-datasource-okhttp:1.10.0")
 
     // MediaBrowserServiceCompat i MediaSessionCompat
     implementation("androidx.media:media:1.7.1")
