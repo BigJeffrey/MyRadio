@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">My Radio</string>
+    <string name="station_name">Antyradio</string>
+    <string name="radio_live">Radio na żywo</string>
+    <string name="status_live">● LIVE</string>
+    <string name="status_connecting">Łączenie…</string>
+    <string name="action_play">Odtwórz</string>
+    <string name="action_stop">Zatrzymaj</string>
+    <string name="settings">Ustawienia</string>
+    <string name="album_art">Okładka albumu</string>
+    <string name="stream_quality_title">Jakość streamu</string>
+    <string name="quality_aac_label">AAC+ 64 kbps</string>
+    <string name="quality_aac_desc">Mniejsze zużycie danych (~29 MB/h)</string>
+    <string name="quality_mp3_label">MP3 128 kbps</string>
+    <string name="quality_mp3_desc">Lepsza jakość (~57 MB/h)</string>
+    <string name="close">Zamknij</string>
+    <string name="metadata_interval_title">Odświeżanie metadanych</string>
+    <string name="metadata_interval_desc">%d sekund</string>
+</resources>

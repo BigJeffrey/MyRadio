@@ -33,10 +33,19 @@ class RadioService : MediaBrowserServiceCompat() {
     companion object {
         private const val TAG = "RadioService"
         const val ROOT_ID = "root"
+        const val RECENT_ROOT_ID = "recent_root"
         const val MEDIA_ID_RADIO = "radio_live"
 
-        const val STREAM_URL =
-            "https://hub.radiostream.pl/stream.pls?radio=8602&type=none&dist=zet&app=none&coding=aac&redirect=true"
+        private const val STREAM_BASE =
+            "https://hub.radiostream.pl/stream.pls?radio=8602&type=none&dist=zet&app=none&coding="
+        private const val STREAM_SUFFIX = "&redirect=true"
+
+        const val PREFS_NAME = "radio_prefs"
+        const val PREF_STREAM_QUALITY = "stream_quality"
+        const val PREF_METADATA_INTERVAL = "metadata_interval"
+        const val QUALITY_AAC = "aac"   // AAC+ 64 kbps
+        const val QUALITY_MP3 = "mp3"   // MP3 128 kbps
+        const val DEFAULT_METADATA_INTERVAL = 10
     }
 
     private lateinit var mediaSession: MediaSessionCompat
@@ -134,9 +143,15 @@ class RadioService : MediaBrowserServiceCompat() {
                     }
                 }
             }
-            // Schedule the next fetch after 10 seconds
-            metadataHandler.postDelayed(metadataRunnable, 10000L)
+            // Schedule the next fetch
+            metadataHandler.postDelayed(metadataRunnable, getMetadataIntervalMs())
         }
+    }
+
+    private fun getMetadataIntervalMs(): Long {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val seconds = prefs.getInt(PREF_METADATA_INTERVAL, DEFAULT_METADATA_INTERVAL)
+        return seconds * 1000L
     }
 
     private fun downloadCover(url: String) {
@@ -148,11 +163,17 @@ class RadioService : MediaBrowserServiceCompat() {
         }
     }
 
+    private fun getStreamUrl(): String {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val quality = prefs.getString(PREF_STREAM_QUALITY, QUALITY_AAC) ?: QUALITY_AAC
+        return "$STREAM_BASE$quality$STREAM_SUFFIX"
+    }
+
     private fun prepareAndPlay() {
         player.stop()
         player.clearMediaItems()
         val mediaItem = MediaItem.Builder()
-            .setUri(STREAM_URL)
+            .setUri(getStreamUrl())
             .setLiveConfiguration(
                 MediaItem.LiveConfiguration.Builder()
                     .setTargetOffsetMs(1_500)
@@ -169,6 +190,9 @@ class RadioService : MediaBrowserServiceCompat() {
         player.clearMediaItems()
         updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
         metadataHandler.removeCallbacks(metadataRunnable)
+        lastArtist = null
+        lastTitle = null
+        currentCover = null
     }
 
     // ==============================
@@ -179,7 +203,9 @@ class RadioService : MediaBrowserServiceCompat() {
         clientUid: Int,
         rootHints: Bundle?
     ): BrowserRoot {
-        return BrowserRoot(ROOT_ID, null)
+        // Android Auto sends this hint when it wants to resume the last media app.
+        val isRecent = rootHints?.getBoolean(BrowserRoot.EXTRA_RECENT) ?: false
+        return if (isRecent) BrowserRoot(RECENT_ROOT_ID, null) else BrowserRoot(ROOT_ID, null)
     }
 
     // ===============================
@@ -189,7 +215,7 @@ class RadioService : MediaBrowserServiceCompat() {
         parentId: String,
         result: Result<MutableList<MediaBrowserCompat.MediaItem>>
     ) {
-        if (parentId != ROOT_ID) {
+        if (parentId != ROOT_ID && parentId != RECENT_ROOT_ID) {
             result.sendResult(mutableListOf())
             return
         }
@@ -197,8 +223,8 @@ class RadioService : MediaBrowserServiceCompat() {
         val radioItem = MediaBrowserCompat.MediaItem(
             MediaDescriptionCompat.Builder()
                 .setMediaId(MEDIA_ID_RADIO)
-                .setTitle("Antyradio")
-                .setSubtitle("Radio na żywo")
+                .setTitle(getString(R.string.station_name))
+                .setSubtitle(getString(R.string.radio_live))
                 .build(),
             MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
         )
@@ -224,7 +250,19 @@ class RadioService : MediaBrowserServiceCompat() {
 
         override fun onStop() = stopStream()
 
+        override fun onPrepare() {
+            // Android Auto calls onPrepare() to resume the last media app.
+            // For live radio, prepare == play immediately from the live edge.
+            onPlay()
+        }
+
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+            if (mediaId == MEDIA_ID_RADIO) {
+                onPlay()
+            }
+        }
+
+        override fun onPrepareFromMediaId(mediaId: String?, extras: Bundle?) {
             if (mediaId == MEDIA_ID_RADIO) {
                 onPlay()
             }
@@ -277,7 +315,9 @@ class RadioService : MediaBrowserServiceCompat() {
         val actions =
             PlaybackStateCompat.ACTION_PLAY or
                     PlaybackStateCompat.ACTION_STOP or
-                    PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
+                    PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
+                    PlaybackStateCompat.ACTION_PREPARE or
+                    PlaybackStateCompat.ACTION_PREPARE_FROM_MEDIA_ID
 
         val playbackState = PlaybackStateCompat.Builder()
             .setActions(actions)
@@ -298,11 +338,11 @@ class RadioService : MediaBrowserServiceCompat() {
         val metadataBuilder = MediaMetadataCompat.Builder()
             .putString(
                 MediaMetadataCompat.METADATA_KEY_TITLE,
-                title ?: "Antyradio" // Use a default value if title is null
+                title ?: getString(R.string.station_name)
             )
             .putString(
                 MediaMetadataCompat.METADATA_KEY_ARTIST,
-                artist ?: "Radio na żywo" // Use a default value if artist is null
+                artist ?: getString(R.string.radio_live)
             )
             .putLong(
                 MediaMetadataCompat.METADATA_KEY_DURATION,
