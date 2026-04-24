@@ -1,6 +1,9 @@
 package com.bigjefrey.myradio
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaMetadataCompat
@@ -9,6 +12,7 @@ import android.support.v4.media.session.PlaybackStateCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.edit
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -88,6 +92,8 @@ class MainActivity : ComponentActivity() {
         _metadataInterval.value = prefs
             .getInt(RadioService.PREF_METADATA_INTERVAL, RadioService.DEFAULT_METADATA_INTERVAL)
 
+        requestNotificationPermission()
+
         mediaBrowser = MediaBrowserCompat(
             this,
             android.content.ComponentName(this, RadioService::class.java),
@@ -117,16 +123,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        mediaBrowser.connect()
+        if (mediaBrowser.isConnected) {
+            // Re-register callback and sync state when returning to foreground
+            mediaController?.let { controller ->
+                controller.registerCallback(controllerCallback)
+                _playbackState.value = controller.playbackState?.state
+                    ?: PlaybackStateCompat.STATE_NONE
+                syncMetadata(controller.metadata)
+            }
+        } else {
+            mediaBrowser.connect()
+        }
     }
 
     override fun onStop() {
         mediaController?.unregisterCallback(controllerCallback)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
         MediaControllerCompat.setMediaController(this, null)
         if (mediaBrowser.isConnected) {
             mediaBrowser.disconnect()
         }
-        super.onStop()
+        super.onDestroy()
     }
 
     private val browserConnectionCallback = object : MediaBrowserCompat.ConnectionCallback() {
@@ -159,6 +179,16 @@ class MainActivity : ComponentActivity() {
             metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
     }
 
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+            }
+        }
+    }
+
     private fun togglePlay() {
         val controller = mediaController ?: return
         val state = controller.playbackState
@@ -172,10 +202,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setStreamQuality(quality: String) {
-        getSharedPreferences(RadioService.PREFS_NAME, MODE_PRIVATE)
-            .edit()
-            .putString(RadioService.PREF_STREAM_QUALITY, quality)
-            .apply()
+        getSharedPreferences(RadioService.PREFS_NAME, MODE_PRIVATE).edit {
+            putString(RadioService.PREF_STREAM_QUALITY, quality)
+        }
         _streamQuality.value = quality
 
         // If currently playing, restart with the new quality
@@ -188,10 +217,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setMetadataInterval(seconds: Int) {
-        getSharedPreferences(RadioService.PREFS_NAME, MODE_PRIVATE)
-            .edit()
-            .putInt(RadioService.PREF_METADATA_INTERVAL, seconds)
-            .apply()
+        getSharedPreferences(RadioService.PREFS_NAME, MODE_PRIVATE).edit {
+            putInt(RadioService.PREF_METADATA_INTERVAL, seconds)
+        }
         _metadataInterval.value = seconds
     }
 }
