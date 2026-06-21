@@ -1,4 +1,4 @@
-package com.bigjefrey.myradio
+package com.myradio
 
 import android.app.NotificationChannel
 import android.app.NotificationManager

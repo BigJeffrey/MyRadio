@@ -1,4 +1,4 @@
-package com.bigjefrey.myradio.ui.theme
+package com.myradio.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

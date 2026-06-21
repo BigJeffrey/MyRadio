@@ -1,4 +1,4 @@
-package com.bigjefrey.myradio.ui.theme
+package com.myradio.ui.theme
 
 import android.app.Activity
 import android.os.Build

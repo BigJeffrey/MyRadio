@@ -1,4 +1,4 @@
-package com.bigjefrey.myradio
+package com.myradio
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

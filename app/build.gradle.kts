@@ -5,13 +5,13 @@ plugins {
 }
 
 android {
-    namespace = "com.bigjefrey.myradio"
+    namespace = "com.myradio"
     compileSdk {
         version = release(36)
     }
 
     defaultConfig {
-        applicationId = "com.bigjefrey.myradio"
+        applicationId = "com.myradio"
         minSdk = 29
         targetSdk = 36
         versionCode = 1

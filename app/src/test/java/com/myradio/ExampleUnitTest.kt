@@ -1,4 +1,4 @@
-package com.bigjefrey.myradio
+package com.myradio
 
 import org.junit.Test
 

@@ -1,4 +1,4 @@
-package com.bigjefrey.myradio
+package com.myradio
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -67,7 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.bigjefrey.myradio.ui.theme.MyRadioTheme
+import com.myradio.ui.theme.MyRadioTheme
 
 class MainActivity : ComponentActivity() {
 
